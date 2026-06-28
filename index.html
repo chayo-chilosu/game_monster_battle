@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Poke-Battle JS</title>
+    <style>
+        /* CSS: ส่วนตกแต่งหน้าตา */
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .game-container {
+            width: 400px;
+            background-color: white;
+            border: 4px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.2);
+            position: relative;
+        }
+
+        /* พื้นที่ต่อสู้ */
+        .battle-scene {
+            height: 250px;
+            background: linear-gradient(to bottom, #87CEEB 50%, #90EE90 50%);
+            position: relative;
+            padding: 20px;
+        }
+
+        /* ตัวละคร (ใช้ Emoji แทนรูปภาพเพื่อความง่าย) */
+        .sprite {
+            font-size: 80px;
+            position: absolute;
+            transition: transform 0.2s;
+        }
+        .enemy-sprite { top: 20px; right: 40px; }
+        .player-sprite { bottom: 20px; left: 40px; transform: scaleX(-1); }
+
+        /* Animation เวลาโดนโจมตี */
+        .shake { animation: shake 0.5s; }
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(3px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            100% { transform: translate(0, 0) rotate(0deg); }
+        }
+
+        /* หลอดเลือด (Health Bar) */
+        .stat-box {
+            background: rgba(255,255,255,0.9);
+            border: 2px solid #333;
+            padding: 5px 10px;
+            border-radius: 5px;
+            position: absolute;
+            width: 140px;
+        }
+        .enemy-stats { top: 20px; left: 20px; }
+        .player-stats { bottom: 40px; right: 20px; }
+
+        .hp-bar {
+            width: 100%;
+            height: 10px;
+            background-color: #ddd;
+            margin-top: 5px;
+            border-radius: 5px;
+            overflow: hidden;
+            border: 1px solid #666;
+        }
+        .hp-fill {
+            height: 100%;
+            background-color: #4CAF50;
+            width: 100%;
+            transition: width 0.5s ease-out;
+        }
+
+        /* แผงควบคุมและข้อความ */
+        .dialogue-box {
+            height: 80px;
+            border-top: 4px solid #333;
+            padding: 15px;
+            background: #fff;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding: 10px;
+            background-color: #eee;
+            border-top: 2px solid #ccc;
+        }
+
+        button {
+            padding: 10px;
+            font-family: inherit;
+            font-weight: bold;
+            cursor: pointer;
+            border: 2px solid #333;
+            border-radius: 5px;
+            background: white;
+            transition: background 0.1s;
+        }
+        button:hover { background: #ddd; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .win-counter {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            font-size: 12px;
+            background: yellow;
+            padding: 2px 5px;
+            border: 1px solid black;
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <div class="win-counter">ชนะต่อเนื่อง: <span id="winCount">0</span></div>
+
+    <div class="battle-scene">
+        <div class="stat-box enemy-stats">
+            <div><strong>มังกรไฟ</strong></div>
+            <div class="hp-bar"><div class="hp-fill" id="enemyHp"></div></div>
+        </div>
+        <div class="sprite enemy-sprite" id="enemySprite">🐲</div>
+
+        <div class="sprite player-sprite" id="playerSprite">🐢</div>
+        <div class="stat-box player-stats">
+            <div><strong>เต่าน้อย</strong></div>
+            <div class="hp-bar"><div class="hp-fill" id="playerHp"></div></div>
+            <div style="font-size: 10px; text-align: right;" id="playerHpText">100/100</div>
+        </div>
+    </div>
+
+    <div class="dialogue-box" id="messageBox">
+        ศัตรูปรากฏตัว! จะทำอย่างไร?
+    </div>
+
+    <div class="controls">
+        <button onclick="playerAttack('tackle')" id="btnAttack">พุ่งชน (Dmg: 10-20)</button>
+        <button onclick="playerAttack('heal')" id="btnHeal">ฟื้นฟู (Heal: 15-25)</button>
+        <button onclick="resetGame()" style="grid-column: span 2; background-color: #ffcccc; display: none;" id="btnRestart">เริ่มใหม่</button>
+    </div>
+</div>
+
+<script>
+    // --- JavaScript: ส่วนตรรกะเกม ---
+
+    // 1. กำหนดค่าเริ่มต้น (State)
+    const maxHp = 100;
+    let player = { hp: maxHp, maxHp: maxHp };
+    let enemy = { hp: maxHp, maxHp: maxHp };
+    let winStreak = 0;
+
+    // Elements ที่ต้องใช้บ่อยๆ
+    const elPlayerHp = document.getElementById('playerHp');
+    const elPlayerHpText = document.getElementById('playerHpText');
+    const elEnemyHp = document.getElementById('enemyHp');
+    const elMsg = document.getElementById('messageBox');
+    const elPlayerSprite = document.getElementById('playerSprite');
+    const elEnemySprite = document.getElementById('enemySprite');
+    const btnAttack = document.getElementById('btnAttack');
+    const btnHeal = document.getElementById('btnHeal');
+    const btnRestart = document.getElementById('btnRestart');
+    const elWinCount = document.getElementById('winCount');
+
+    // 2. ฟังก์ชันโหลดข้อมูลจาก LocalStorage
+    function loadGameData() {
+        const savedWins = localStorage.getItem('poke_winStreak');
+        if (savedWins) {
+            winStreak = parseInt(savedWins);
+            elWinCount.innerText = winStreak;
+        }
+    }
+
+    // 3. ฟังก์ชันบันทึกข้อมูลลง LocalStorage
+    function saveGameData() {
+        localStorage.setItem('poke_winStreak', winStreak);
+    }
+
+    // 4. ฟังก์ชันอัปเดต UI (หลอดเลือด)
+    function updateUI() {
+        // คำนวณ % เลือด
+        const playerPercent = (player.hp / player.maxHp) * 100;
+        const enemyPercent = (enemy.hp / enemy.maxHp) * 100;
+
+        elPlayerHp.style.width = playerPercent + "%";
+        elPlayerHp.style.backgroundColor = playerPercent < 30 ? "#ff4444" : "#4CAF50"; // เปลี่ยนสีถ้าเลือดน้อย
+        
+        elEnemyHp.style.width = enemyPercent + "%";
+        elEnemyHp.style.backgroundColor = enemyPercent < 30 ? "#ff4444" : "#4CAF50";
+
+        elPlayerHpText.innerText = `${player.hp}/${player.maxHp}`;
+        elWinCount.innerText = winStreak;
+    }
+
+    // 5. การกระทำของผู้เล่น (Player Turn)
+    function playerAttack(move) {
+        // ปิดปุ่มชั่วคราวระหว่างรอ Animation
+        toggleButtons(true);
+
+        if (move === 'tackle') {
+            const dmg = Math.floor(Math.random() * 11) + 10; // สุ่ม 10-20
+            enemy.hp = Math.max(0, enemy.hp - dmg);
+            typeMessage(`เต่าน้อย ใช้ท่าพุ่งชน! ลดเลือดศัตรู ${dmg} จุด`);
+            
+            // Animation ศัตรูโดนตี
+            elEnemySprite.classList.add('shake');
+            setTimeout(() => elEnemySprite.classList.remove('shake'), 500);
+
+        } else if (move === 'heal') {
+            const heal = Math.floor(Math.random() * 11) + 15; // สุ่ม 15-25
+            player.hp = Math.min(player.maxHp, player.hp + heal);
+            typeMessage(`เต่าน้อย ฟื้นฟูร่างกาย! เพิ่มเลือด ${heal} จุด`);
+        }
+
+        updateUI();
+
+        // เช็คเงื่อนไขชนะ
+        if (enemy.hp <= 0) {
+            endGame('win');
+        } else {
+            // ถ้ายังไม่จบ ให้ศัตรูโจมตีกลับหลังจาก 1.5 วินาที
+            setTimeout(enemyTurn, 1500);
+        }
+    }
+
+    // 6. การกระทำของศัตรู (Enemy Turn - AI)
+    function enemyTurn() {
+        typeMessage("ถึงตาของ มังกรไฟ แล้ว...");
+        
+        setTimeout(() => {
+            const dmg = Math.floor(Math.random() * 16) + 5; // สุ่ม 5-20
+            player.hp = Math.max(0, player.hp - dmg);
+            typeMessage(`มังกรไฟ พ่นไฟใส่! คุณโดนดาเมจ ${dmg} จุด`);
+
+            // Animation ผู้เล่นโดนตี
+            elPlayerSprite.classList.add('shake');
+            setTimeout(() => elPlayerSprite.classList.remove('shake'), 500);
+
+            updateUI();
+
+            // เช็คเงื่อนไขแพ้
+            if (player.hp <= 0) {
+                endGame('lose');
+            } else {
+                toggleButtons(false); // เปิดปุ่มให้กดต่อ
+            }
+        }, 1000);
+    }
+
+    // 7. ฟังก์ชันจบเกม
+    function endGame(result) {
+        if (result === 'win') {
+            typeMessage("ยินดีด้วย! คุณชนะการต่อสู้!");
+            elEnemySprite.style.transform = "scale(0)"; // ศัตรูหายไป
+            winStreak++;
+            saveGameData(); // บันทึกสถิติลง LocalStorage
+        } else {
+            typeMessage("คุณแพ้แล้ว... ลองใหม่อีกครั้งนะ");
+            elPlayerSprite.style.transform = "scale(0) rotate(90deg)"; // ผู้เล่นล้ม
+            winStreak = 0; // รีเซ็ตสถิติเมื่อแพ้
+            saveGameData();
+        }
+        
+        // แสดงปุ่มเริ่มใหม่
+        btnAttack.style.display = 'none';
+        btnHeal.style.display = 'none';
+        btnRestart.style.display = 'block';
+    }
+
+    // ฟังก์ชันเริ่มเกมใหม่
+    function resetGame() {
+        player.hp = player.maxHp;
+        enemy.hp = enemy.maxHp;
+        
+        // รีเซ็ต UI
+        elEnemySprite.style.transform = "none";
+        elPlayerSprite.style.transform = "scaleX(-1)"; // กลับด้านเหมือนเดิม
+        btnAttack.style.display = 'inline-block';
+        btnHeal.style.display = 'inline-block';
+        btnRestart.style.display = 'none';
+        
+        updateUI();
+        typeMessage("การต่อสู้ครั้งใหม่เริ่มขึ้นแล้ว!");
+        toggleButtons(false);
+    }
+
+    // Helper: พิมพ์ข้อความ
+    function typeMessage(text) {
+        elMsg.innerText = text;
+    }
+
+    // Helper: ปิด/เปิด ปุ่ม
+    function toggleButtons(disable) {
+        btnAttack.disabled = disable;
+        btnHeal.disabled = disable;
+    }
+
+    // เริ่มต้นทำงานเมื่อเปิดเว็บ
+    loadGameData();
+    updateUI();
+
+</script>
+
+</body>
+</html>
